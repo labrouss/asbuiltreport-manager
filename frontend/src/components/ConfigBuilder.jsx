@@ -160,11 +160,12 @@ export default function ConfigBuilder({ module: mod, onRun, onBack }) {
   const [creds, setCreds] = useState({ username: '', password: '' });
 
   // Reset connection fields when module changes
-  useEffect(() => { setTarget(''); setCreds({ username: '', password: '' }); }, [mod?.id]);
+  useEffect(() => { setTarget(''); setCreds({ username: '', password: '' }); setCustomOpts({}); }, [mod?.id]);
   const [formats, setFormats] = useState(['HTML']);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved]   = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
+  const [customOpts, setCustomOpts]     = useState({});
 
   useEffect(() => {
     if (!mod) return;
@@ -197,7 +198,7 @@ export default function ConfigBuilder({ module: mod, onRun, onBack }) {
     save();
     // RVTools always outputs Excel; other modules use selected formats
     const runFormats = mod.id === 'VMware.RVTools' ? ['Excel'] : formats;
-    onRun({ moduleId: mod.id, target: target.trim(), credentials: creds, options: { formats: runFormats } });
+    onRun({ moduleId: mod.id, target: target.trim(), credentials: creds, options: { formats: runFormats, ...customOpts } });
   };
 
   const toggleFormat = (f) => setFormats((prev) => prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]);
@@ -300,6 +301,35 @@ export default function ConfigBuilder({ module: mod, onRun, onBack }) {
             <Field label="Address" value={config.UserDefinedVariables?.Company?.Address} onChange={(v) => updateConfig('UserDefinedVariables.Company.Address', v)} />
           </div>
         </Section>
+
+        {/* Custom module-specific options (daysBack, arrayType, etc.) */}
+        {mod.customOptions && mod.customOptions.length > 0 && (
+          <Section title="Module Options">
+            {mod.customOptions.map(opt => (
+              <div key={opt.key}>
+                <label className="block text-xs text-abr-sub mb-1.5">
+                  {opt.label}
+                  {opt.hint && <span className="ml-2 opacity-60">{opt.hint}</span>}
+                </label>
+                {opt.type === 'select' ? (
+                  <div className="relative">
+                    <select value={customOpts[opt.key] ?? opt.default}
+                      onChange={e => setCustomOpts(p => ({ ...p, [opt.key]: e.target.value }))}
+                      className="w-full bg-abr-bg border border-abr-border rounded-lg px-3 py-2 text-xs font-mono text-abr-text focus:outline-none focus:border-abr-accent appearance-none pr-7">
+                      {opt.options.map(o => <option key={o} value={o}>{o}</option>)}
+                    </select>
+                    <ChevronDown size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-abr-sub pointer-events-none" />
+                  </div>
+                ) : (
+                  <input type="number"
+                    value={customOpts[opt.key] ?? opt.default}
+                    onChange={e => setCustomOpts(p => ({ ...p, [opt.key]: +e.target.value }))}
+                    className="w-full bg-abr-bg border border-abr-border rounded-lg px-3 py-2 text-xs font-mono text-abr-text focus:outline-none focus:border-abr-accent" />
+                )}
+              </div>
+            ))}
+          </Section>
+        )}
 
         {/* Output Formats */}
         <Section title="Output Formats">

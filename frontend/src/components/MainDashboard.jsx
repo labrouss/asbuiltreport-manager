@@ -69,16 +69,24 @@ export default function MainDashboard({ onNavigate, user }) {
   const [schedules, setSchedules] = useState([]);
   const [loading, setLoading]   = useState(true);
 
+  // Fetch with abort timeout so a busy worker never blocks the dashboard
+  const fetchTimed = (url, ms) => {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), ms);
+    return apiFetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(t));
+  };
+
   const load = () => {
     setLoading(true);
-    Promise.all([
-      apiFetch('/api/reports').then(r => r.ok ? r.json() : { reports: [] }).catch(() => ({ reports: [] })),
-      apiFetch('/api/modules').then(r => r.ok ? r.json() : { modules: [] }).catch(() => ({ modules: [] })),
-      apiFetch('/api/schedules').then(r => r.ok ? r.json() : { schedules: [] }).catch(() => ({ schedules: [] })),
+    // Use allSettled — if modules call times out (worker busy), reports + schedules still render
+    Promise.allSettled([
+      fetchTimed('/api/reports',   5000).then(r => r.ok ? r.json() : { reports:   [] }).catch(() => ({ reports:   [] })),
+      fetchTimed('/api/modules',   8000).then(r => r.ok ? r.json() : { modules:   [] }).catch(() => ({ modules:   [] })),
+      fetchTimed('/api/schedules', 5000).then(r => r.ok ? r.json() : { schedules: [] }).catch(() => ({ schedules: [] })),
     ]).then(([r, m, s]) => {
-      setReports(r.reports || []);
-      setModules(m.modules || []);
-      setSchedules(s.schedules || []);
+      setReports(  (r.status === 'fulfilled' ? r.value : { reports:   [] }).reports   || []);
+      setModules(  (m.status === 'fulfilled' ? m.value : { modules:   [] }).modules   || []);
+      setSchedules((s.status === 'fulfilled' ? s.value : { schedules: [] }).schedules || []);
       setLoading(false);
     });
   };

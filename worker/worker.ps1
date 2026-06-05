@@ -93,6 +93,16 @@ while ($Listener.IsListening) {
                     $ModuleList += 'VMware.RVTools'
                     $Versions['VMware.RVTools'] = 'v2.0'
                 }
+                # VM Rightsizing script
+                if (Test-Path '/app/reports/Get-VMRightsizing.ps1') {
+                    $ModuleList += 'VMware.Rightsizing'
+                    $Versions['VMware.Rightsizing'] = 'v1.0'
+                }
+                # HPE Storage Report script
+                if (Test-Path '/app/reports/HPE-Storage-Report.ps1') {
+                    $ModuleList += 'HPE.Storage'
+                    $Versions['HPE.Storage'] = 'v3.0'
+                }
                 # Force $ModuleList to always serialize as JSON array, even if 0 or 1 element
                 Send-Json $Context @{ modules = [array]$ModuleList; versions = $Versions }
             }
@@ -102,10 +112,10 @@ while ($Listener.IsListening) {
                 $ModuleId = $Payload.moduleId
 
                 # Custom scripts — no PSGallery install needed
-                if ($ModuleId -eq 'HPE.OneView' -or $ModuleId -eq 'VMware.RVTools') {
+                if ($ModuleId -in @('HPE.OneView','VMware.RVTools','VMware.Rightsizing','HPE.Storage')) {
                     Send-Stream $Context {
                         param($Writer)
-                        $scriptMap = @{ 'HPE.OneView' = 'Invoke-HPEOneViewReport.ps1'; 'VMware.RVTools' = 'Get-RVToolsReport.ps1' }
+                        $scriptMap = @{ 'HPE.OneView' = 'Invoke-HPEOneViewReport.ps1'; 'VMware.RVTools' = 'Get-RVToolsReport.ps1'; 'VMware.Rightsizing' = 'Get-VMRightsizing.ps1'; 'HPE.Storage' = 'HPE-Storage-Report.ps1' }
                         $scriptFile = "/app/reports/$($scriptMap[$ModuleId])"
                         if (Test-Path $scriptFile) {
                             $Writer.WriteLine("$ModuleId uses a custom built-in script — no install needed.")
@@ -249,7 +259,7 @@ while ($Listener.IsListening) {
                         $CoreConfig | ConvertTo-Json -Depth 10 | Set-Content -Path $BaseConfigFile -Encoding UTF8
                         $Writer.WriteLine("VERBOSE: Wrote AsBuiltReport config to $BaseConfigFile")
 
-                        # RVTools replica — custom Excel export script
+                        # [routing handled above for RVTools/Rightsizing/HPEStorage]
                         if ($ModuleId -eq 'VMware.RVTools') {
                             $Script = '/app/reports/Get-RVToolsReport.ps1'
                             $Writer.WriteLine("VERBOSE: Using RVTools replica script")
@@ -270,6 +280,77 @@ while ($Listener.IsListening) {
                             )
                             & pwsh @PwshArgs *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
                             # Mark done — find the generated xlsx
+                            $Writer.WriteLine("::DONE::$JobId")
+
+                        # VM Rightsizing — custom script (child process, uses PowerCLI)
+                        } elseif ($ModuleId -eq 'VMware.Rightsizing') {
+                            $Writer.WriteLine("VERBOSE: Using VM Rightsizing script (isolated process)")
+                            if (-not (Get-Module -ListAvailable -Name 'ImportExcel' -ErrorAction SilentlyContinue)) {
+                                $Writer.WriteLine("VERBOSE: Installing ImportExcel...")
+                                Install-Module -Name ImportExcel -Repository PSGallery -Force -Scope AllUsers -AcceptLicense
+                            }
+                            $DaysBack     = if ($Payload.options.daysBack)     { [int]$Payload.options.daysBack }     else { 30 }
+                            $IntervalMins = if ($Payload.options.intervalMins) { [int]$Payload.options.intervalMins } else { 30 }
+                            $ExportFmt    = if ($Formats -match 'Excel') { 'Both' } else { 'HTML' }
+                            # Save credentials to temp file to avoid heredoc interpolation issues
+                            $TmpCred = [System.IO.Path]::GetTempFileName() + '.xml'
+                            $Creds | Export-Clixml -Path $TmpCred
+                            $TmpScript = [System.IO.Path]::GetTempFileName() + '.ps1'
+                            @"
+`$cred = Import-Clixml '$TmpCred'
+& '/app/reports/Get-VMRightsizing.ps1' -vCenter '$Target' -Credential `$cred -OutputPath '$OutputPath/' -ExportFormat '$ExportFmt' -DaysBack $DaysBack -IntervalMins $IntervalMins
+Remove-Item '$TmpCred' -Force -ErrorAction SilentlyContinue
+"@ | Set-Content -Path $TmpScript -Encoding UTF8
+                            & pwsh -NonInteractive -NoProfile -File $TmpScript *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
+                            Remove-Item $TmpScript -Force -ErrorAction SilentlyContinue
+                            $Writer.WriteLine("::DONE::$JobId")
+
+                        # HPE Storage Report — HPE 3PAR/Primera/Alletra (child process)
+                        } elseif ($ModuleId -eq 'HPE.Storage') {
+                            $Writer.WriteLine("VERBOSE: Using HPE Storage Report script (isolated process)")
+                            $ToolkitPath = '/opt/HPEStoragePowerShellToolkit'
+                            if (-not (Test-Path "$ToolkitPath/HPEStorage.psd1")) {
+                                $Writer.WriteLine("VERBOSE: Downloading HPEStoragePowerShellToolkit from GitHub...")
+                                $ZipUrl  = 'https://github.com/HewlettPackard/HPEStoragePowerShellToolkit/archive/refs/heads/master.zip'
+                                $ZipFile = '/tmp/HPEStorageToolkit.zip'
+                                $ExtractBase = '/tmp/HPEStorageToolkitExtract'
+                                try {
+                                    # Try git first (available after worker rebuild)
+                                    if (Get-Command git -ErrorAction SilentlyContinue) {
+                                        & git clone https://github.com/HewlettPackard/HPEStoragePowerShellToolkit $ToolkitPath 2>&1 |
+                                            ForEach-Object { $Writer.WriteLine($_.ToString()) }
+                                    } else {
+                                        # Fallback: wget + unzip
+                                        $Writer.WriteLine("VERBOSE: git not found, using wget fallback...")
+                                        & wget -q -O $ZipFile $ZipUrl
+                                        & unzip -q $ZipFile -d $ExtractBase
+                                        $Extracted = Get-ChildItem $ExtractBase -Directory | Select-Object -First 1
+                                        Move-Item $Extracted.FullName $ToolkitPath
+                                        Remove-Item $ZipFile, $ExtractBase -Force -Recurse -ErrorAction SilentlyContinue
+                                    }
+                                    $Writer.WriteLine("VERBOSE: HPEStoragePowerShellToolkit ready at $ToolkitPath")
+                                } catch {
+                                    $Writer.WriteLine("ERROR: Failed to download HPEStoragePowerShellToolkit: $_")
+                                    throw
+                                }
+                            }
+                            if (-not (Get-Module -ListAvailable -Name 'Posh-SSH' -ErrorAction SilentlyContinue)) {
+                                $Writer.WriteLine("VERBOSE: Installing Posh-SSH...")
+                                Install-Module -Name Posh-SSH -Repository PSGallery -Force -Scope AllUsers -AcceptLicense
+                            }
+                            $ArrayType = if ($Payload.options.arrayType)         { $Payload.options.arrayType }         else { '3par' }
+                            $PerfMins  = if ($Payload.options.perfSampleMinutes) { [int]$Payload.options.perfSampleMinutes } else { 60 }
+                            $OutFmt    = if ($Formats -match 'CSV') { 'Both' } else { 'HTML' }
+                            $TmpCred2 = [System.IO.Path]::GetTempFileName() + '.xml'
+                            $Creds | Export-Clixml -Path $TmpCred2
+                            $TmpScript2 = [System.IO.Path]::GetTempFileName() + '.ps1'
+                            @"
+`$cred = Import-Clixml '$TmpCred2'
+& '/app/reports/HPE-Storage-Report.ps1' -StorageIP '$Target' -ArrayType '$ArrayType' -ModulePath '$ToolkitPath/HPEStorage.psd1' -ReportPath '$OutputPath' -OutputFormat '$OutFmt' -PerfSampleMinutes $PerfMins -Credential `$cred
+Remove-Item '$TmpCred2' -Force -ErrorAction SilentlyContinue
+"@ | Set-Content -Path $TmpScript2 -Encoding UTF8
+                            & pwsh -NonInteractive -NoProfile -File $TmpScript2 *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
+                            Remove-Item $TmpScript2 -Force -ErrorAction SilentlyContinue
                             $Writer.WriteLine("::DONE::$JobId")
 
                         # HPE OneView uses a custom script (no AsBuiltReport module available)

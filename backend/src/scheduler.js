@@ -79,6 +79,7 @@ function startScheduler(runReportFn, broadcast) {
         runReportFn({
           moduleId:    s.moduleId,
           target:      s.target,
+          label:       s.label || `${s.moduleId} — ${s.target}`,
           credentials: s.credentials,
           options:     s.options || {},
         });
