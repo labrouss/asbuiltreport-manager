@@ -1,6 +1,6 @@
 # =============================================================================
 # buildroot/external/configs/asbuiltreport_manager_defconfig
-# Cache-bust: 2026-05-21-b18 (abr-setup 4-step wizard with immediate network apply)
+# Cache-bust: 2026-05-22-b01 (fix workflow inittab check timing + dedup shadow)
 #
 # Buildroot 2024.02.x — AsBuiltReport Manager OVA
 #
@@ -16,8 +16,6 @@
 #   - BR2_PACKAGE_DOCKER_COMPOSE=y (Buildroot 2024.02 has the compose package)
 #   - BR2_PACKAGE_OPEN_VM_TOOLS=y (not OPENVMTOOLS)
 #   - BR2_PACKAGE_OPENSSH=y
-BR2_PACKAGE_SHADOW=y
-BR2_PACKAGE_SHADOW_SHADOWGRP=y (not dropbear)
 #   - BR2_INIT_SYSTEMD is NOT set — san-manager uses busybox init
 #     (systemd pulls in a massive dependency tree; use S-script style init)
 #   - Rootfs size 38G for Docker image storage
