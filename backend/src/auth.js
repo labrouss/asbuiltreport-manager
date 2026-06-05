@@ -65,7 +65,23 @@ async function verifyPassword(password, hash) {
 
 // ── TOTP (RFC 6238) ───────────────────────────────────────────────────────────
 function generateTotpSecret() {
-  return crypto.randomBytes(20).toString('hex').toUpperCase().substring(0, 32);
+  // Must be Base32-encoded (A-Z, 2-7) — authenticator apps decode the secret as Base32
+  const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const bytes  = crypto.randomBytes(20);
+  let secret   = '';
+  // Encode 20 bytes (160 bits) as Base32 = 32 chars (160/5 = 32)
+  for (let i = 0; i < 20; i += 5) {
+    const b = [bytes[i], bytes[i+1]||0, bytes[i+2]||0, bytes[i+3]||0, bytes[i+4]||0];
+    secret += BASE32[(b[0] >> 3) & 31];
+    secret += BASE32[((b[0] & 7) << 2) | (b[1] >> 6)];
+    secret += BASE32[(b[1] >> 1) & 31];
+    secret += BASE32[((b[1] & 1) << 4) | (b[2] >> 4)];
+    secret += BASE32[((b[2] & 15) << 1) | (b[3] >> 7)];
+    secret += BASE32[(b[3] >> 2) & 31];
+    secret += BASE32[((b[3] & 3) << 3) | (b[4] >> 5)];
+    secret += BASE32[b[4] & 31];
+  }
+  return secret; // 32-char Base32 string
 }
 
 function base32Decode(str) {
