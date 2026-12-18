@@ -311,7 +311,7 @@ export default function ConfigBuilder({ module: mod, onRun, onBack }) {
           )}
           {mod.id !== 'VMware.RVTools' && (
             <div className="col-span-2 flex gap-3">
-              {['HTML', 'Word', 'XML', 'Text'].map((f) => (
+              {(mod.id === 'VMware.Rightsizing' ? ['HTML', 'Excel'] : mod.id === 'HPE.StorageReport' ? ['HTML', 'CSV'] : ['HTML', 'Word', 'XML', 'Text']).map((f) => (
                 <button key={f} onClick={() => toggleFormat(f)}
                   className={`px-4 py-2 rounded-lg text-xs font-medium border transition-all ${
                     formats.includes(f)

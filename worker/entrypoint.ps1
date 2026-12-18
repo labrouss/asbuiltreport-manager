@@ -9,7 +9,8 @@ try {
     Write-Host "  ✗ PSGallery setup failed: $_" -ForegroundColor Red
 }
 
-# Linux-compatible AsBuiltReport modules
+# Linux-compatible AsBuiltReport modules (Microsoft.Intune/EntraID/SharePoint/ExchangeOnline/Purview
+# not found on PSGallery under these names - removed from bootstrap; installable on demand from the UI)
 $Modules = @(
     'VCF.PowerCLI'
     'AsBuiltReport.Core'
@@ -25,11 +26,6 @@ $Modules = @(
     'AsBuiltReport.Zerto.ZVM'
     'AsBuiltReport.DellEMC.VxRail'
     'AsBuiltReport.Microsoft.Azure'
-    'AsBuiltReport.Microsoft.Intune'
-    'AsBuiltReport.Microsoft.EntraID'
-    'AsBuiltReport.Microsoft.SharePoint'
-    'AsBuiltReport.Microsoft.ExchangeOnline'
-    'AsBuiltReport.Microsoft.Purview'
     'AsBuiltReport.System.Resources'
 )
 

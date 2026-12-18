@@ -13,8 +13,6 @@ $modules = @(
     'AsBuiltReport.Zerto.ZVM'
     'AsBuiltReport.DellEMC.VxRail'
     'AsBuiltReport.Microsoft.Azure'
-    'AsBuiltReport.Microsoft.Intune'
-    'AsBuiltReport.Microsoft.EntraID'
     'AsBuiltReport.System.Resources'
 )
 foreach ($m in $modules) {

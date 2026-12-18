@@ -98,6 +98,8 @@ const KNOWN_MODULES = [
   { id: 'VMware.RVTools', name: 'VMware RVTools Export', category: 'VMware', icon: '📊', version: '2.0', description: '27-tab RVTools replica — exports vInfo, vCPU, vMemory, vDisk, vNetwork, vHost, vCluster and more to Excel.' },
   // ── HPE ───────────────────────────────────────────────────────────────────
   { id: 'HPE.OneView',           name: 'HPE OneView',                category: 'Compute',    icon: '🟢', version: '10.00',       description: 'Server hardware, profiles, networks, enclosures and firmware via HPE OneView appliance.' },
+  { id: 'HPE.StorageReport',     name: 'HPE Storage Report',         category: 'HPE',        icon: '💾', version: 'custom',      description: 'Comprehensive HTML report for HPE 3PAR/Primera/Alletra \u2014 hardware, capacity, volumes, hosts, VLUNs and performance charts.' },
+  { id: 'VMware.Rightsizing',    name: 'VM Rightsizing Analysis',    category: 'VMware',     icon: '⚖️', version: 'custom',      description: 'Analyses CPU/RAM/Disk utilisation and produces an interactive HTML dashboard + Excel workbook with rightsizing recommendations.' },
   // ── System ─────────────────────────────────────────────────────────────────
   { id: 'System.Resources',      name: 'System Resources',           category: 'System',     icon: '📊', version: '0.1.3',       description: 'Cross-platform system resource documentation (CPU, memory, disk, network).' },
 ];
@@ -180,7 +182,7 @@ app.post('/api/reports/run', requireAuth, (req, res) => {
   broadcast('report:start', { jobId, moduleId, target });
   res.json({ ok: true, jobId });
   streamFromWorker('/run-report',
-    { moduleId, target, credentials, formats: options.formats || ['HTML'], outputPath, jobId },
+    { moduleId, target, credentials, formats: options.formats || ['HTML'], options, outputPath, jobId },
     (line) => {
       broadcast('report:stdout', { jobId, line });
       if (line.includes(`::DONE::${jobId}`)) {
@@ -289,7 +291,7 @@ server.listen(PORT, () => {
     broadcast('report:start', { jobId, moduleId, target, scheduled: true });
     const http = require('http');
     const workerBase = new URL(WORKER_URL);
-    const payload = JSON.stringify({ moduleId, target, credentials, formats: options.formats || ['HTML'], outputPath, jobId });
+    const payload = JSON.stringify({ moduleId, target, credentials, formats: options.formats || ['HTML'], options, outputPath, jobId });
     const req = http.request({ hostname: workerBase.hostname, port: workerBase.port || 8080, path: '/run-report', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } }, (res) => {
       let buf = '';
       res.on('data', (chunk) => { buf += chunk.toString(); buf.split('\n').forEach(l => { if (l.trim()) broadcast('report:stdout', { jobId, line: l }); }); buf = ''; });

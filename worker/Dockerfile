@@ -37,6 +37,12 @@ RUN echo "Veeam refresh: ${VEEAM_REFRESH}" && \
     rpm -q veeam-powershell && \
     dnf clean all
 
+# HPE Storage Report dependencies: HPEStoragePowerShellToolkit + Posh-SSH; ImportExcel for Rightsizing Excel export
+RUN dnf install -y -q git && dnf clean all && \
+    git clone --depth 1 https://github.com/HewlettPackard/HPEStoragePowerShellToolkit /opt/HPEStoragePowerShellToolkit && \
+    rm -rf /opt/HPEStoragePowerShellToolkit/.git && \
+    pwsh -NonInteractive -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Posh-SSH,ImportExcel -Scope AllUsers -Force -AcceptLicense"
+
 # VMware PowerCLI — use a script file to avoid shell escaping issues with backticks
 COPY install-powercli.ps1 /tmp/install-powercli.ps1
 RUN pwsh -NonInteractive -File /tmp/install-powercli.ps1 && rm /tmp/install-powercli.ps1

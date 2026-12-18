@@ -89,6 +89,20 @@ $Handler = {
                     $ModuleList += 'HPE.OneView'
                     $Versions['HPE.OneView'] = 'custom'
                 }
+                # VM Rightsizing (custom script; needs PowerCLI)
+                if ((Test-Path '/app/reports/Get-VMRightsizing.ps1') -and
+                    ((Get-Module -ListAvailable -Name 'VMware.PowerCLI','VCF.PowerCLI' -ErrorAction SilentlyContinue))) {
+                    $ModuleList += 'VMware.Rightsizing'
+                    $Versions['VMware.Rightsizing'] = 'custom'
+                }
+                # HPE Storage Report (custom script; needs HPEStoragePowerShellToolkit + Posh-SSH)
+                $HpeTk = @('/opt/HPEStoragePowerShellToolkit','/etc/asbuiltreport/HPEStoragePowerShellToolkit') |
+                         Where-Object { Test-Path (Join-Path $_ 'HPEStorage.psd1') } | Select-Object -First 1
+                if ((Test-Path '/app/reports/HPE-Storage-Report.ps1') -and $HpeTk -and
+                    (Get-Module -ListAvailable -Name 'Posh-SSH' -ErrorAction SilentlyContinue)) {
+                    $ModuleList += 'HPE.StorageReport'
+                    $Versions['HPE.StorageReport'] = 'custom'
+                }
                 # RVTools replica script
                 if (Test-Path '/app/reports/Get-RVToolsReport.ps1') {
                     $ModuleList += 'VMware.RVTools'
@@ -113,6 +127,47 @@ $Handler = {
                             $Writer.WriteLine("SUCCESS: $ModuleId is ready to use.")
                         } else {
                             $Writer.WriteLine("ERROR: Script not found at $scriptFile")
+                        }
+                    }
+                } elseif ($ModuleId -in @('VMware.Rightsizing','HPE.StorageReport')) {
+                    Send-Stream $Context {
+                        param($Writer)
+                        try {
+                            if ($ModuleId -eq 'VMware.Rightsizing') {
+                                if (-not (Get-Module -ListAvailable -Name 'ImportExcel' -ErrorAction SilentlyContinue)) {
+                                    $Writer.WriteLine("Installing ImportExcel (Excel export)...")
+                                    Install-Module -Name ImportExcel -Repository PSGallery -Force -Scope AllUsers -AcceptLicense -ErrorAction Stop
+                                }
+                                if (-not (Get-Module -ListAvailable -Name 'VMware.PowerCLI','VCF.PowerCLI' -ErrorAction SilentlyContinue)) {
+                                    throw "PowerCLI is not installed in the worker image."
+                                }
+                                $Writer.WriteLine("SUCCESS: $ModuleId is ready to use.")
+                            } else {
+                                $Dir = '/etc/asbuiltreport/HPEStoragePowerShellToolkit'
+                                $Have = @('/opt/HPEStoragePowerShellToolkit',$Dir) | Where-Object { Test-Path (Join-Path $_ 'HPEStorage.psd1') } | Select-Object -First 1
+                                if (-not $Have) {
+                                    $Writer.WriteLine("Downloading HPEStoragePowerShellToolkit...")
+                                    if (Get-Command git -ErrorAction SilentlyContinue) {
+                                        & git clone --depth 1 https://github.com/HewlettPackard/HPEStoragePowerShellToolkit $Dir 2>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
+                                    } else {
+                                        $Zip = '/tmp/hpe-toolkit.zip'; $Ok = $false
+                                        foreach ($b in 'main','master') {
+                                            try { Invoke-WebRequest "https://github.com/HewlettPackard/HPEStoragePowerShellToolkit/archive/refs/heads/$b.zip" -OutFile $Zip -ErrorAction Stop; $Ok = $true; break } catch {}
+                                        }
+                                        if (-not $Ok) { throw "Could not download the toolkit from GitHub." }
+                                        Expand-Archive $Zip -DestinationPath /tmp/hpe-toolkit -Force
+                                        Move-Item (Get-ChildItem /tmp/hpe-toolkit -Directory | Select-Object -First 1).FullName $Dir -Force
+                                    }
+                                    if (-not (Test-Path (Join-Path $Dir 'HPEStorage.psd1'))) { throw "HPEStorage.psd1 not found after download." }
+                                }
+                                if (-not (Get-Module -ListAvailable -Name 'Posh-SSH' -ErrorAction SilentlyContinue)) {
+                                    $Writer.WriteLine("Installing Posh-SSH...")
+                                    Install-Module -Name Posh-SSH -Repository PSGallery -Force -Scope AllUsers -AcceptLicense -ErrorAction Stop
+                                }
+                                $Writer.WriteLine("SUCCESS: $ModuleId is ready to use.")
+                            }
+                        } catch {
+                            $Writer.WriteLine("ERROR: $($_.Exception.Message)")
                         }
                     }
                 } elseif ($false) { # placeholder to maintain elseif chain
@@ -272,6 +327,25 @@ $Handler = {
                         # HPE OneView uses a custom script (no AsBuiltReport module available)
                         # IMPORTANT: Must run in a child pwsh process to avoid .NET assembly
                         # conflicts when HPEOneView module is loaded multiple times in same session
+                        } elseif ($ModuleId -in @('VMware.Rightsizing','HPE.StorageReport')) {
+                            $Writer.WriteLine("VERBOSE: Using built-in report script for $ModuleId (isolated process)")
+                            $CredFile = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "abr-cred-$JobId.json")
+                            @{ u = $Username; p = $Password; o = $Payload.options } | ConvertTo-Json -Depth 5 -Compress | Set-Content -Path $CredFile -Encoding UTF8
+                            & chmod 600 $CredFile
+                            $PwshArgs = @(
+                                '-NonInteractive', '-NoProfile',
+                                '-File', '/app/reports/Invoke-CustomReportJob.ps1',
+                                '-Report', $ModuleId,
+                                '-Target', $Target,
+                                '-OutputPath', $OutputPath,
+                                '-Formats', $Formats,
+                                '-CredFile', $CredFile
+                            )
+                            try {
+                                & pwsh @PwshArgs *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
+                            } finally {
+                                Remove-Item $CredFile -Force -ErrorAction SilentlyContinue
+                            }
                         } elseif ($ModuleId -eq 'HPE.OneView') {
                             $Script = '/app/reports/Invoke-HPEOneViewReport.ps1'
                             $Writer.WriteLine("VERBOSE: Using custom HPE OneView report script (isolated process)")

@@ -114,7 +114,7 @@ Write-Host "`n============================================" -ForegroundColor Cya
 Write-Host "  VM Right-Sizing Analyzer" -ForegroundColor Cyan
 Write-Host "============================================`n" -ForegroundColor Cyan
 
-Ensure-Module 'VMware.PowerCLI' | Out-Null
+if (Get-Module -ListAvailable -Name 'VMware.PowerCLI') { Ensure-Module 'VMware.PowerCLI' | Out-Null } else { Ensure-Module 'VCF.PowerCLI' | Out-Null }  # worker image ships VCF.PowerCLI
 $excelAvail = $false
 if ($ExportFormat -in 'Excel','Both') {
     $excelAvail = Ensure-Module 'ImportExcel' -Optional
