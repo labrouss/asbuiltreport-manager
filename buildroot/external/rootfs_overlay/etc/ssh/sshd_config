@@ -15,4 +15,4 @@ LoginGraceTime 60
 MaxAuthTries 6
 MaxSessions 10
 
-Subsystem sftp /usr/lib/ssh/sftp-server
+Subsystem sftp internal-sftp
