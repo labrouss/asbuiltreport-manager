@@ -179,7 +179,9 @@ while ($Listener.IsListening) {
 
                         # Explicitly import Veeam PS module (required on Linux)
                         $VeeamModule = '/opt/veeam/powershell/Veeam.Backup.PowerShell/Veeam.Backup.PowerShell.psd1'
-                        if (Test-Path $VeeamModule) {
+                        # Only for Veeam reports: its bundled .NET assemblies conflict with PowerCLI's SOAP stack
+                        # when both are loaded in the same session (breaks Connect-VIServer).
+                        if (($ModuleId -like 'Veeam*') -and (Test-Path $VeeamModule)) {
                             Import-Module $VeeamModule -Force -ErrorAction SilentlyContinue
                             $Writer.WriteLine("VERBOSE: Veeam PS module imported from $VeeamModule")
                         }
@@ -310,17 +312,25 @@ while ($Listener.IsListening) {
                                 $Writer.WriteLine("VERBOSE:   $($_.Key) = $($_.Value)")
                             }
 
-                            # PowerCLI 9 (VCF.PowerCLI) does not inherit the build-time VMware.PowerCLI config;
-                            # set cert handling per job so self-signed vCenter certs don't fail the connect.
+                            # Run in an isolated child pwsh: the long-lived worker session breaks
+                            # PowerCLI's connection (assembly/runspace state), a fresh process works.
+                            $env:ABR_USER = $Username
+                            $env:ABR_PASS = $Password
+                            $PwshArgs = @(
+                                '-NonInteractive', '-NoProfile',
+                                '-File', '/app/reports/Invoke-AsBuiltReportJob.ps1',
+                                '-Report', $ModuleId,
+                                '-Target', $Target,
+                                '-OutputFolderPath', $OutputPath,
+                                '-Format', $Formats,
+                                '-BaseConfigFile', $BaseConfigFile,
+                                '-ReportConfigFile', $Params['ReportConfigFilePath']
+                            )
                             try {
-                                Set-PowerCLIConfiguration -InvalidCertificateAction Ignore -ParticipateInCEIP $false `
-                                    -DefaultVIServerMode Multiple -Scope Session -Confirm:$false -ErrorAction Stop | Out-Null
-                                $Writer.WriteLine("VERBOSE: PowerCLI configured (InvalidCertificateAction=Ignore)")
-                            } catch {
-                                $Writer.WriteLine("VERBOSE: PowerCLI config skipped: $($_.Exception.Message)")
+                                & pwsh @PwshArgs *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
+                            } finally {
+                                Remove-Item Env:ABR_USER, Env:ABR_PASS -ErrorAction SilentlyContinue
                             }
-
-                            New-AsBuiltReport @Params *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
                         }
 
                         $Writer.WriteLine("::DONE::$JobId")
