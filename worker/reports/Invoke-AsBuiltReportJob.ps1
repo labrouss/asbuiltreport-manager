@@ -20,6 +20,16 @@ if ($Report -like 'Veeam*') {
         catch { Write-Host "ERROR: Veeam module import failed: $($_.Exception.Message)"; exit 1 }
     }
 } elseif ($Report -like 'VMware*') {
+    # The VMware.vSphere report requires VCF.PowerCLI >= 9. Load it explicitly so the older
+    # VMware.PowerCLI 13.x (also in the image) is not auto-loaded by the first PowerCLI cmdlet below.
+    $vcf = Get-Module -ListAvailable -Name VCF.PowerCLI | Sort-Object Version -Descending | Select-Object -First 1
+    if ($vcf) {
+        try { Import-Module VCF.PowerCLI -RequiredVersion $vcf.Version -ErrorAction Stop; Write-Host "VERBOSE: Using VCF.PowerCLI $($vcf.Version)" }
+        catch { Write-Host "ERROR: VCF.PowerCLI $($vcf.Version) failed to load: $($_.Exception.Message)" }
+    } else {
+        $found = (Get-Module -ListAvailable -Name *PowerCLI* | ForEach-Object { "$($_.Name) $($_.Version)" } | Sort-Object -Unique) -join ', '
+        Write-Host "ERROR: VCF.PowerCLI is not installed in the worker (found: $found). Install it from the UI (Modules) or run: Install-Module VCF.PowerCLI -Scope AllUsers -Force -AllowClobber"
+    }
     # PowerCLI 9 does not inherit the build-time config; accept self-signed vCenter/ESXi certs
     try {
         Set-PowerCLIConfiguration -InvalidCertificateAction Ignore -ParticipateInCEIP $false -Scope Session -Confirm:$false -ErrorAction Stop | Out-Null

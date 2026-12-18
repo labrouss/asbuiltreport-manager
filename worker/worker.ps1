@@ -222,7 +222,7 @@ $Handler = {
 
                     try {
                         # Install VCF.PowerCLI if running ESXi report (requires it instead of VMware.PowerCLI)
-                        if ($ModuleId -eq 'VMware.ESXi') {
+                        if ($ModuleId -like 'VMware.*' -and $ModuleId -notlike 'VMware.Rightsizing') {
                             if (-not (Get-Module -ListAvailable -Name 'VCF.PowerCLI' -ErrorAction SilentlyContinue)) {
                                 $Writer.WriteLine("VERBOSE: Installing VCF.PowerCLI (required for VMware.ESXi module)...")
                                 Install-Module -Name 'VCF.PowerCLI' -Repository PSGallery -Force -Scope AllUsers -AcceptLicense -SkipPublisherCheck -ErrorAction Stop
