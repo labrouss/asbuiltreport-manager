@@ -22,10 +22,19 @@ RUN wget -q https://packages.microsoft.com/config/rhel/9/packages-microsoft-prod
     rm /tmp/ms-prod.rpm && \
     dnf clean all
 
-# Veeam PowerShell module for Linux
-RUN dnf install -y \
-    https://repository.veeam.com/rocky/9.2/vbr/13.0/optional/x86_64/veeam-optional-release-latest-13.0.1.2067-1.x86_64.rpm && \
-    dnf install -y veeam-powershell && \
+# Veeam PowerShell module for Linux.
+# The module build must match the Backup Server (server 13.1.2.57 -> veeam-powershell 13.1.2.57).
+# To follow a newer VBR release: change VEEAM_STREAM / VEEAM_RELEASE_RPM and bump VEEAM_REFRESH
+# (bumping VEEAM_REFRESH also bypasses the Docker layer cache).
+ARG VEEAM_STREAM=13.1
+ARG VEEAM_RELEASE_RPM=veeam-optional-release-latest-13.1.2.57-1.x86_64.rpm
+ARG VEEAM_REFRESH=2026-12-18-13.1.2.57
+RUN echo "Veeam refresh: ${VEEAM_REFRESH}" && \
+    dnf install -y \
+    https://repository.veeam.com/vsa/9.6/vbr/${VEEAM_STREAM}/mandatory/x86_64/${VEEAM_RELEASE_RPM} && \
+    dnf clean all && dnf makecache && \
+    dnf install -y --refresh veeam-powershell && \
+    rpm -q veeam-powershell && \
     dnf clean all
 
 # VMware PowerCLI — use a script file to avoid shell escaping issues with backticks

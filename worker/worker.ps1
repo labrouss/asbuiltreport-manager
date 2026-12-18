@@ -178,14 +178,8 @@ $Handler = {
                             Import-Module VCF.PowerCLI -Force -ErrorAction SilentlyContinue
                         }
 
-                        # Explicitly import Veeam PS module (required on Linux)
-                        $VeeamModule = '/opt/veeam/powershell/Veeam.Backup.PowerShell/Veeam.Backup.PowerShell.psd1'
-                        # Only for Veeam reports: its bundled .NET assemblies conflict with PowerCLI's SOAP stack
-                        # when both are loaded in the same session (breaks Connect-VIServer).
-                        if (($ModuleId -like 'Veeam*') -and (Test-Path $VeeamModule)) {
-                            Import-Module $VeeamModule -Force -ErrorAction SilentlyContinue
-                            $Writer.WriteLine("VERBOSE: Veeam PS module imported from $VeeamModule")
-                        }
+                        # Veeam PS module is imported inside the isolated child process (Invoke-AsBuiltReportJob.ps1);
+                        # loading it here would pollute this long-lived session.
 
                         if (-not (Test-Path $OutputPath)) {
                             New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
