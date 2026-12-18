@@ -310,6 +310,16 @@ while ($Listener.IsListening) {
                                 $Writer.WriteLine("VERBOSE:   $($_.Key) = $($_.Value)")
                             }
 
+                            # PowerCLI 9 (VCF.PowerCLI) does not inherit the build-time VMware.PowerCLI config;
+                            # set cert handling per job so self-signed vCenter certs don't fail the connect.
+                            try {
+                                Set-PowerCLIConfiguration -InvalidCertificateAction Ignore -ParticipateInCEIP $false `
+                                    -DefaultVIServerMode Multiple -Scope Session -Confirm:$false -ErrorAction Stop | Out-Null
+                                $Writer.WriteLine("VERBOSE: PowerCLI configured (InvalidCertificateAction=Ignore)")
+                            } catch {
+                                $Writer.WriteLine("VERBOSE: PowerCLI config skipped: $($_.Exception.Message)")
+                            }
+
                             New-AsBuiltReport @Params *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
                         }
 
