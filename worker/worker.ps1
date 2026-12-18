@@ -100,8 +100,8 @@ $Handler = {
                          Where-Object { Test-Path (Join-Path $_ 'HPEStorage.psd1') } | Select-Object -First 1
                 if ((Test-Path '/app/reports/HPE-Storage-Report.ps1') -and $HpeTk -and
                     (Get-Module -ListAvailable -Name 'Posh-SSH' -ErrorAction SilentlyContinue)) {
-                    $ModuleList += 'HPE.StorageReport'
-                    $Versions['HPE.StorageReport'] = 'custom'
+                    $ModuleList += 'HPE.Storage'
+                    $Versions['HPE.Storage'] = 'custom'
                 }
                 # RVTools replica script
                 if (Test-Path '/app/reports/Get-RVToolsReport.ps1') {
@@ -129,7 +129,7 @@ $Handler = {
                             $Writer.WriteLine("ERROR: Script not found at $scriptFile")
                         }
                     }
-                } elseif ($ModuleId -in @('VMware.Rightsizing','HPE.StorageReport')) {
+                } elseif ($ModuleId -in @('VMware.Rightsizing','HPE.Storage')) {
                     Send-Stream $Context {
                         param($Writer)
                         try {
@@ -327,7 +327,7 @@ $Handler = {
                         # HPE OneView uses a custom script (no AsBuiltReport module available)
                         # IMPORTANT: Must run in a child pwsh process to avoid .NET assembly
                         # conflicts when HPEOneView module is loaded multiple times in same session
-                        } elseif ($ModuleId -in @('VMware.Rightsizing','HPE.StorageReport')) {
+                        } elseif ($ModuleId -in @('VMware.Rightsizing','HPE.Storage')) {
                             $Writer.WriteLine("VERBOSE: Using built-in report script for $ModuleId (isolated process)")
                             $CredFile = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "abr-cred-$JobId.json")
                             @{ u = $Username; p = $Password; o = $Payload.options } | ConvertTo-Json -Depth 5 -Compress | Set-Content -Path $CredFile -Encoding UTF8

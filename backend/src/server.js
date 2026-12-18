@@ -95,11 +95,17 @@ const KNOWN_MODULES = [
   // ── DR / Replication ───────────────────────────────────────────────────────
   { id: 'Zerto.ZVM',             name: 'Zerto ZVM',                  category: 'DR',         icon: '♻️', version: '0.1.0-RC1',   description: 'Zerto ZVM virtual protection groups, VRAs, journals and failover plans.' },
   // ── VMware extras ─────────────────────────────────────────────────────────
-  { id: 'VMware.RVTools', name: 'VMware RVTools Export', category: 'VMware', icon: '📊', version: '2.0', description: '27-tab RVTools replica — exports vInfo, vCPU, vMemory, vDisk, vNetwork, vHost, vCluster and more to Excel.' },
+  { id: 'VMware.RVTools',      name: 'VMware RVTools Export',      category: 'VMware',   icon: '📊', version: 'v2.0',  description: '27-tab RVTools replica — exports vInfo, vCPU, vMemory, vDisk, vNetwork, vHost, vCluster and more to Excel.' },
+  { id: 'VMware.Rightsizing',  name: 'VM Rightsizing Analysis',    category: 'VMware',   icon: '⚖️', version: 'v1.0',  description: 'Analyses CPU/RAM/Disk utilisation and produces an interactive HTML dashboard + Excel workbook with rightsizing recommendations.', customOptions: [
+    { key: 'daysBack',     label: 'Analysis window (days)',  type: 'number', default: 30, hint: '1–365 days of historical stats' },
+    { key: 'intervalMins', label: 'Stat interval (minutes)', type: 'select', default: 30, options: [5, 15, 30, 60] },
+  ]},
   // ── HPE ───────────────────────────────────────────────────────────────────
-  { id: 'HPE.OneView',           name: 'HPE OneView',                category: 'Compute',    icon: '🟢', version: '10.00',       description: 'Server hardware, profiles, networks, enclosures and firmware via HPE OneView appliance.' },
-  { id: 'HPE.StorageReport',     name: 'HPE Storage Report',         category: 'HPE',        icon: '💾', version: 'custom',      description: 'Comprehensive HTML report for HPE 3PAR/Primera/Alletra \u2014 hardware, capacity, volumes, hosts, VLUNs and performance charts.' },
-  { id: 'VMware.Rightsizing',    name: 'VM Rightsizing Analysis',    category: 'VMware',     icon: '⚖️', version: 'custom',      description: 'Analyses CPU/RAM/Disk utilisation and produces an interactive HTML dashboard + Excel workbook with rightsizing recommendations.' },
+  { id: 'HPE.OneView',         name: 'HPE OneView',                category: 'HPE',      icon: '🟢', version: '10.00', description: 'Server hardware, profiles, networks, enclosures and firmware via HPE OneView appliance.' },
+  { id: 'HPE.Storage',         name: 'HPE Storage Report',         category: 'HPE',      icon: '💾', version: 'v3.0',  description: 'Comprehensive HTML report for HPE 3PAR/Primera/Alletra — hardware, capacity, volumes, hosts, VLUNs and performance charts.', customOptions: [
+    { key: 'arrayType',         label: 'Array type',               type: 'select', default: '3par', options: ['3par','Primera','Alletra9000','AlletraMP-B10000'] },
+    { key: 'perfSampleMinutes', label: 'Performance window (min)', type: 'number', default: 60,     hint: '60=1h · 360=6h · 1440=24h · 10080=7d' },
+  ]},
   // ── System ─────────────────────────────────────────────────────────────────
   { id: 'System.Resources',      name: 'System Resources',           category: 'System',     icon: '📊', version: '0.1.3',       description: 'Cross-platform system resource documentation (CPU, memory, disk, network).' },
 ];
@@ -110,8 +116,12 @@ app.get('/api/version', (req, res) => res.json({ version: '2.0.0', built: new Da
 // ─── Protected API routes (require auth) ─────────────────────────────────────
 app.get('/api/modules', requireAuth, async (req, res) => {
   try {
-    const resp = await fetch(`${WORKER_URL}/installed-modules`).catch(() => null);
-    const data = resp?.ok ? await resp.json() : { modules: [], versions: {} };
+    // 8s timeout — worker may be busy running a report
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    const resp = await fetch(`${WORKER_URL}/installed-modules`, { signal: ctrl.signal })
+      .catch(() => null).finally(() => clearTimeout(t));
+    const data = resp?.ok ? await resp.json().catch(() => ({})) : { modules: [], versions: {} };
     // Defensive: handle both array and single-string response from worker
     const moduleArr = Array.isArray(data.modules) ? data.modules : (data.modules ? [data.modules] : []);
     const installed = new Set(moduleArr);
@@ -221,6 +231,8 @@ app.get('/api/reports', requireAuth, (req, res) => {
         if (m) meta.moduleId = m[1];
         const hpe = files[0].name.match(/HPEOneView/);
         if (hpe) meta.moduleId = 'HPE.OneView';
+        else if (/rightsizing/i.test(files[0].name)) meta.moduleId = 'VMware.Rightsizing';
+        else if (/HPE_Storage_Report/i.test(files[0].name)) meta.moduleId = 'HPE.Storage';
       }
       return {
         jobId:     d.name,

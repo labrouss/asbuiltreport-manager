@@ -13,7 +13,7 @@ const MODULE_META = {
   'Veeam.VBR':             { icon: '🔒', color: 'text-green-400',  bg: 'bg-green-400/10',  border: 'border-green-400/20' },
   'Zerto.ZVM':             { icon: '♻️', color: 'text-pink-400',   bg: 'bg-pink-400/10',   border: 'border-pink-400/20' },
   'HPE.OneView':           { icon: '🟢', color: 'text-emerald-400',bg: 'bg-emerald-400/10',border: 'border-emerald-400/20' },
-  'HPE.StorageReport':     { icon: '💾', color: 'text-emerald-400',bg: 'bg-emerald-400/10',border: 'border-emerald-400/20' },
+  'HPE.Storage':     { icon: '💾', color: 'text-emerald-400',bg: 'bg-emerald-400/10',border: 'border-emerald-400/20' },
   'VMware.Rightsizing':    { icon: '⚖️', color: 'text-blue-400',   bg: 'bg-blue-400/10',   border: 'border-blue-400/20' },
   'NetApp.ONTAP':           { icon: '🗄️', color: 'text-orange-400', bg: 'bg-orange-400/10', border: 'border-orange-400/20' },
   'PureStorage.FlashArray': { icon: '⚡', color: 'text-yellow-400', bg: 'bg-yellow-400/10', border: 'border-yellow-400/20' },

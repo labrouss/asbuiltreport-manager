@@ -17,8 +17,8 @@ if (-not (Test-Path $OutputPath)) { New-Item -ItemType Directory -Path $OutputPa
 
 switch -Regex ($Report) {
     'rightsiz' {
-        $fmt = if ($fmts -contains 'Excel' -and $fmts -contains 'HTML') { 'Both' }
-               elseif ($fmts -contains 'Excel') { 'Excel' } else { 'HTML' }
+        # Dashboard + workbook by default (matches the module description); Excel only if explicitly the sole format
+        $fmt = if ($fmts -contains 'Excel' -and $fmts -notcontains 'HTML') { 'Excel' } else { 'Both' }
         $p = @{ vCenter = $Target; Credential = $cred; OutputPath = ($OutputPath.TrimEnd('/') + '/'); ExportFormat = $fmt }
         if ($opt.daysBack)     { $p.DaysBack      = [int]$opt.daysBack }
         if ($opt.intervalMins) { $p.IntervalMins  = [int]$opt.intervalMins }
