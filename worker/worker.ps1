@@ -45,9 +45,10 @@ function Send-Stream {
 }
 
 # ── Main loop ─────────────────────────────────────────────────────────────────
-while ($Listener.IsListening) {
+# ── Request handler (runs inline for quick endpoints, on a thread for long jobs) ─
+$Handler = {
+    param($Context)
     try {
-        $Context = $Listener.GetContext()
         $Method  = $Context.Request.HttpMethod
         $RawPath = $Context.Request.Url.AbsolutePath
         $ReqPath = $RawPath.TrimEnd('/')
@@ -314,8 +315,10 @@ while ($Listener.IsListening) {
 
                             # Run in an isolated child pwsh: the long-lived worker session breaks
                             # PowerCLI's connection (assembly/runspace state), a fresh process works.
-                            $env:ABR_USER = $Username
-                            $env:ABR_PASS = $Password
+                            # Per-job private credential file (env vars would be shared between concurrent jobs)
+                            $CredFile = [System.IO.Path]::Combine([System.IO.Path]::GetTempPath(), "abr-cred-$JobId.json")
+                            @{ u = $Username; p = $Password } | ConvertTo-Json -Compress | Set-Content -Path $CredFile -Encoding UTF8
+                            & chmod 600 $CredFile
                             $PwshArgs = @(
                                 '-NonInteractive', '-NoProfile',
                                 '-File', '/app/reports/Invoke-AsBuiltReportJob.ps1',
@@ -324,12 +327,13 @@ while ($Listener.IsListening) {
                                 '-OutputFolderPath', $OutputPath,
                                 '-Format', $Formats,
                                 '-BaseConfigFile', $BaseConfigFile,
-                                '-ReportConfigFile', $Params['ReportConfigFilePath']
+                                '-ReportConfigFile', $Params['ReportConfigFilePath'],
+                                '-CredFile', $CredFile
                             )
                             try {
                                 & pwsh @PwshArgs *>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
                             } finally {
-                                Remove-Item Env:ABR_USER, Env:ABR_PASS -ErrorAction SilentlyContinue
+                                Remove-Item $CredFile -Force -ErrorAction SilentlyContinue
                             }
                         }
 
@@ -345,6 +349,45 @@ while ($Listener.IsListening) {
                 Write-Host "[Worker] 404 - no route for '$ReqPath'"
                 Send-Json $Context @{ error = "Not found: $ReqPath" } 404
             }
+        }
+
+    } catch {
+        Write-Host "[Worker] Unhandled error: $_"
+        try { $Context.Response.StatusCode = 500; $Context.Response.Close() } catch {}
+    }
+}
+
+# Long-running endpoints run on their own thread so /health and /installed-modules
+# stay responsive while a report is being generated.
+$HeavyPaths  = @('/run-report', '/install')
+$HandlerText = $Handler.ToString()
+$FuncText    = @{
+    'Send-Json'   = ${function:Send-Json}.ToString()
+    'Read-Body'   = ${function:Read-Body}.ToString()
+    'Send-Stream' = ${function:Send-Stream}.ToString()
+}
+$CanThread = [bool](Get-Command Start-ThreadJob -ErrorAction SilentlyContinue)
+if (-not $CanThread) { Write-Host "[Worker] Start-ThreadJob unavailable - running jobs inline" }
+
+# ── Main loop ─────────────────────────────────────────────────────────────────
+while ($Listener.IsListening) {
+    try {
+        $Context = $Listener.GetContext()
+        $ReqPath = $Context.Request.Url.AbsolutePath.TrimEnd('/')
+
+        if ($CanThread -and ($HeavyPaths -contains $ReqPath)) {
+            Get-Job -State Completed, Failed, Stopped -ErrorAction SilentlyContinue |
+                Where-Object { $_.PSJobTypeName -eq 'ThreadJob' } | Remove-Job -Force -ErrorAction SilentlyContinue
+            Start-ThreadJob -ThrottleLimit 8 -ArgumentList $Context, $HandlerText, $FuncText -ScriptBlock {
+                param($Ctx, $HText, $Funcs)
+                foreach ($k in $Funcs.Keys) {
+                    Set-Item -Path "function:global:$k" -Value ([scriptblock]::Create($Funcs[$k]))
+                }
+                & ([scriptblock]::Create($HText)) $Ctx *>&1 |
+                    ForEach-Object { [Console]::Out.WriteLine($_.ToString()) }
+            } | Out-Null
+        } else {
+            & $Handler $Context
         }
 
     } catch [System.Net.HttpListenerException] {
