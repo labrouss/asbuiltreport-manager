@@ -95,17 +95,9 @@ const KNOWN_MODULES = [
   // ── DR / Replication ───────────────────────────────────────────────────────
   { id: 'Zerto.ZVM',             name: 'Zerto ZVM',                  category: 'DR',         icon: '♻️', version: '0.1.0-RC1',   description: 'Zerto ZVM virtual protection groups, VRAs, journals and failover plans.' },
   // ── VMware extras ─────────────────────────────────────────────────────────
-  { id: 'VMware.RVTools',      name: 'VMware RVTools Export',      category: 'VMware',   icon: '📊', version: 'v2.0',  description: '27-tab RVTools replica — exports vInfo, vCPU, vMemory, vDisk, vNetwork, vHost, vCluster and more to Excel.' },
-  { id: 'VMware.Rightsizing',  name: 'VM Rightsizing Analysis',    category: 'VMware',   icon: '⚖️', version: 'v1.0',  description: 'Analyses CPU/RAM/Disk utilisation and produces an interactive HTML dashboard + Excel workbook with rightsizing recommendations.', customOptions: [
-    { key: 'daysBack',     label: 'Analysis window (days)',  type: 'number', default: 30, hint: '1–365 days of historical stats' },
-    { key: 'intervalMins', label: 'Stat interval (minutes)', type: 'select', default: 30, options: [5, 15, 30, 60] },
-  ]},
+  { id: 'VMware.RVTools', name: 'VMware RVTools Export', category: 'VMware', icon: '📊', version: '2.0', description: '27-tab RVTools replica — exports vInfo, vCPU, vMemory, vDisk, vNetwork, vHost, vCluster and more to Excel.' },
   // ── HPE ───────────────────────────────────────────────────────────────────
-  { id: 'HPE.OneView',         name: 'HPE OneView',                category: 'HPE',      icon: '🟢', version: '10.00', description: 'Server hardware, profiles, networks, enclosures and firmware via HPE OneView appliance.' },
-  { id: 'HPE.Storage',         name: 'HPE Storage Report',         category: 'HPE',      icon: '💾', version: 'v3.0',  description: 'Comprehensive HTML report for HPE 3PAR/Primera/Alletra — hardware, capacity, volumes, hosts, VLUNs and performance charts.', customOptions: [
-    { key: 'arrayType',         label: 'Array type',               type: 'select', default: '3par', options: ['3par','Primera','Alletra9000','AlletraMP-B10000'] },
-    { key: 'perfSampleMinutes', label: 'Performance window (min)', type: 'number', default: 60,     hint: '60=1h · 360=6h · 1440=24h · 10080=7d' },
-  ]},
+  { id: 'HPE.OneView',           name: 'HPE OneView',                category: 'Compute',    icon: '🟢', version: '10.00',       description: 'Server hardware, profiles, networks, enclosures and firmware via HPE OneView appliance.' },
   // ── System ─────────────────────────────────────────────────────────────────
   { id: 'System.Resources',      name: 'System Resources',           category: 'System',     icon: '📊', version: '0.1.3',       description: 'Cross-platform system resource documentation (CPU, memory, disk, network).' },
 ];
@@ -116,12 +108,8 @@ app.get('/api/version', (req, res) => res.json({ version: '2.0.0', built: new Da
 // ─── Protected API routes (require auth) ─────────────────────────────────────
 app.get('/api/modules', requireAuth, async (req, res) => {
   try {
-    // 8s timeout — worker may be busy running a report
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), 8000);
-    const resp = await fetch(`${WORKER_URL}/installed-modules`, { signal: ctrl.signal })
-      .catch(() => null).finally(() => clearTimeout(t));
-    const data = resp?.ok ? await resp.json().catch(() => ({})) : { modules: [], versions: {} };
+    const resp = await fetch(`${WORKER_URL}/installed-modules`).catch(() => null);
+    const data = resp?.ok ? await resp.json() : { modules: [], versions: {} };
     // Defensive: handle both array and single-string response from worker
     const moduleArr = Array.isArray(data.modules) ? data.modules : (data.modules ? [data.modules] : []);
     const installed = new Set(moduleArr);
@@ -225,23 +213,17 @@ app.get('/api/reports', requireAuth, (req, res) => {
       const files = fs.readdirSync(jobPath)
         .filter((f) => !f.startsWith('.'))
         .map((f) => { const s = fs.statSync(path.join(jobPath, f)); return { name: f, url: `/reports/${d.name}/${f}`, size: s.size, mtime: s.mtime }; });
-      // Try to infer module + label from first filename if no meta
+      // Try to infer module from first filename e.g. "AsBuiltReport.Veeam.VBR.html"
       if (!meta.moduleId && files.length > 0) {
-        const fname = files[0].name;
-        const abr = fname.match(/AsBuiltReport\.(.+?)\./);
-        if      (abr)                         meta.moduleId = abr[1];
-        else if (/HPE_Storage_Report/i.test(fname)) meta.moduleId = 'HPE.Storage';
-        else if (/HPEOneView/i.test(fname))   meta.moduleId = 'HPE.OneView';
-        else if (/RVTools/i.test(fname))      meta.moduleId = 'VMware.RVTools';
-        else if (/rightsizing/i.test(fname))  meta.moduleId = 'VMware.Rightsizing';
+        const m = files[0].name.match(/AsBuiltReport\.(.+?)\./);
+        if (m) meta.moduleId = m[1];
+        const hpe = files[0].name.match(/HPEOneView/);
+        if (hpe) meta.moduleId = 'HPE.OneView';
       }
-      // Use schedule label if available and no meta label
-      if (!meta.label && meta.moduleId) meta.label = `${meta.moduleId} — ${meta.target || '—'}`;
       return {
         jobId:     d.name,
         moduleId:  meta.moduleId  || 'Unknown',
         target:    meta.target    || '—',
-        label:     meta.label     || null,
         formats:   meta.formats   || [],
         startedAt: meta.startedAt || fs.statSync(jobPath).mtime,
         files,
@@ -300,19 +282,10 @@ const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => {
   console.log(`[API] Listening on :${PORT}`);
   // Internal run function for the scheduler (mirrors POST /api/reports/run logic)
-  function scheduleRunReport({ moduleId, target, credentials, options, label }) {
+  function scheduleRunReport({ moduleId, target, credentials, options }) {
     const jobId      = `job_${Date.now()}`;
     const outputPath = path.join(REPORTS_DIR, jobId);
     fs.mkdirSync(outputPath, { recursive: true });
-    // Write metadata so gallery shows module/target/label instead of "Unknown"
-    const metaPath = path.join(outputPath, '.meta.json');
-    fs.writeFileSync(metaPath, JSON.stringify({
-      jobId, moduleId, target,
-      label:     label || `${moduleId} — ${target}`,
-      formats:   options.formats || ['HTML'],
-      startedAt: new Date().toISOString(),
-      scheduled: true,
-    }, null, 2));
     broadcast('report:start', { jobId, moduleId, target, scheduled: true });
     const http = require('http');
     const workerBase = new URL(WORKER_URL);

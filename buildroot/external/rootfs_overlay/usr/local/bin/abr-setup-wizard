@@ -156,11 +156,12 @@ apply_config() {
     # Network
     if [ -n "$IP_CIDR" ]; then
         mkdir -p /etc/network
-        cat > /etc/network/ovf-config << EOF
+        cat > /etc/network/config << EOF
 INTERFACE=eth0
-IP_CIDR=$IP_CIDR
-GATEWAY=$GATEWAY
-DNS=$DNS
+NETWORK_MODE=static
+IP_CIDR="$IP_CIDR"
+GATEWAY="$GATEWAY"
+DNS_SERVERS="$DNS"
 EOF
         /etc/init.d/S10network restart 2>/dev/null || true
     fi

@@ -57,10 +57,10 @@ apply_network() {
     mkdir -p /etc/network
     cat > /etc/network/config << EOF
 INTERFACE=eth0
-MODE=static
-IP_CIDR=$ip
-GATEWAY=${gw:-}
-DNS=${dns:-8.8.8.8}
+NETWORK_MODE=static
+IP_CIDR="$ip"
+GATEWAY="${gw:-}"
+DNS_SERVERS="${dns:-8.8.8.8}"
 EOF
     echo "  Network config saved (persistent)"
 }

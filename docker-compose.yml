@@ -16,8 +16,6 @@ services:
     volumes:
       - reports_data:/var/www/reports
       - config_data:/etc/asbuiltreport
-      - /etc/timezone:/etc/timezone
-      - /etc/localtime:/etc/localtime
     depends_on:
       worker:
         condition: service_healthy
@@ -43,8 +41,6 @@ services:
       - reports_data:/var/www/reports
       - config_data:/etc/asbuiltreport
       - ps_modules:/root/.local/share/powershell/Modules
-      - /etc/timezone:/etc/timezone
-      - /etc/localtime:/etc/localtime
     environment:
       REPORTS_DIR: /var/www/reports
     networks:

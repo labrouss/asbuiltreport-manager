@@ -51,10 +51,10 @@ apply_config() {
         mkdir -p /etc/network
         cat > /etc/network/config << EOF
 INTERFACE=eth0
-MODE=static
-IP_CIDR=$OVF_IP_CIDR
-GATEWAY=${OVF_GATEWAY:-}
-DNS=${OVF_DNS:-8.8.8.8}
+NETWORK_MODE=static
+IP_CIDR="$OVF_IP_CIDR"
+GATEWAY="${OVF_GATEWAY:-}"
+DNS_SERVERS="${OVF_DNS:-8.8.8.8}"
 EOF
         echo "  network  : $OVF_IP_CIDR gw=${OVF_GATEWAY:-dhcp}"
     fi

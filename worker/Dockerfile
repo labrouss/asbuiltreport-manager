@@ -7,7 +7,7 @@ LABEL description="PowerShell worker - Rocky Linux 9 + Veeam + VMware PowerCLI"
 # System deps
 RUN dnf install -y -q epel-release && \
     dnf update -y -q && \
-    dnf install -y -q ca-certificates graphviz tar gzip wget git && \
+    dnf install -y -q ca-certificates graphviz tar gzip wget && \
     dnf clean all
 
 # Pandoc from GitHub

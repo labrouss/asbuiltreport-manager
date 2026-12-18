@@ -16,8 +16,6 @@ const CATEGORY_COLORS = {
   Security:    'text-red-400 bg-red-400/10 border-red-400/20',
   DR:          'text-pink-400 bg-pink-400/10 border-pink-400/20',
   System:      'text-slate-400 bg-slate-400/10 border-slate-400/20',
-  HPE:         'text-emerald-400 bg-emerald-400/10 border-emerald-400/20',
-  Compute:     'text-teal-400 bg-teal-400/10 border-teal-400/20',
   Cloud:       'text-sky-400 bg-sky-400/10 border-sky-400/20',
 };
 
