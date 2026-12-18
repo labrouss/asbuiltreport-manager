@@ -30,12 +30,16 @@ ARG VEEAM_STREAM=13.1
 ARG VEEAM_RELEASE_RPM=veeam-optional-release-latest-13.1.2.57-1.x86_64.rpm
 ARG VEEAM_REFRESH=2026-12-18-13.1.2.57
 RUN echo "Veeam refresh: ${VEEAM_REFRESH}" && \
-    dnf install -y \
-    https://repository.veeam.com/vsa/9.6/vbr/${VEEAM_STREAM}/mandatory/x86_64/${VEEAM_RELEASE_RPM} && \
-    dnf clean all && dnf makecache && \
-    dnf install -y --refresh veeam-powershell && \
-    rpm -q veeam-powershell && \
-    dnf clean all
+    VURL="https://repository.veeam.com/vsa/9.6/vbr/${VEEAM_STREAM}/mandatory/x86_64/${VEEAM_RELEASE_RPM}" && \
+    echo "Downloading ${VURL}" && \
+    curl -fSL --retry 5 --retry-delay 5 -o /tmp/veeam-release.rpm "${VURL}" && \
+    ls -l /tmp/veeam-release.rpm && rpm -qip /tmp/veeam-release.rpm | head -8
+RUN rpm -ivh --nosignature /tmp/veeam-release.rpm && rm -f /tmp/veeam-release.rpm && \
+    ls -l /etc/yum.repos.d/ && cat /etc/yum.repos.d/veeam*.repo || true
+RUN dnf clean all && dnf makecache -v 2>&1 | tail -20 && \
+    dnf repoquery --disablerepo='*' --enablerepo='veeam*' veeam-powershell 2>&1 | tail -5 || true
+RUN dnf install -y --refresh veeam-powershell 2>&1 | tail -40 ; \
+    rpm -q veeam-powershell && dnf clean all
 
 # HPE Storage Report dependencies: HPEStoragePowerShellToolkit + Posh-SSH; ImportExcel for Rightsizing Excel export
 # The toolkit is Windows-oriented; patch-hpe-toolkit.sh fixes its upstream path/typo bugs so it works on Linux.
