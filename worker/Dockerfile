@@ -38,9 +38,12 @@ RUN echo "Veeam refresh: ${VEEAM_REFRESH}" && \
     dnf clean all
 
 # HPE Storage Report dependencies: HPEStoragePowerShellToolkit + Posh-SSH; ImportExcel for Rightsizing Excel export
+# The toolkit is Windows-oriented; patch-hpe-toolkit.sh fixes its upstream path/typo bugs so it works on Linux.
+COPY reports/patch-hpe-toolkit.sh /tmp/patch-hpe-toolkit.sh
 RUN dnf install -y -q git && dnf clean all && \
     git clone --depth 1 https://github.com/HewlettPackard/HPEStoragePowerShellToolkit /opt/HPEStoragePowerShellToolkit && \
     rm -rf /opt/HPEStoragePowerShellToolkit/.git && \
+    sh /tmp/patch-hpe-toolkit.sh /opt/HPEStoragePowerShellToolkit && rm /tmp/patch-hpe-toolkit.sh && \
     pwsh -NonInteractive -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Posh-SSH,ImportExcel -Scope AllUsers -Force -AcceptLicense"
 
 # VMware PowerCLI — use a script file to avoid shell escaping issues with backticks

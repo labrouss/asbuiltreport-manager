@@ -159,6 +159,8 @@ $Handler = {
                                         Move-Item (Get-ChildItem /tmp/hpe-toolkit -Directory | Select-Object -First 1).FullName $Dir -Force
                                     }
                                     if (-not (Test-Path (Join-Path $Dir 'HPEStorage.psd1'))) { throw "HPEStorage.psd1 not found after download." }
+                                    # Upstream toolkit bugs (typo, trailing comma, Windows path separators) - patch for Linux
+                                    & sh /app/reports/patch-hpe-toolkit.sh $Dir 2>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
                                 }
                                 if (-not (Get-Module -ListAvailable -Name 'Posh-SSH' -ErrorAction SilentlyContinue)) {
                                     $Writer.WriteLine("Installing Posh-SSH...")
