@@ -41,11 +41,14 @@ RUN dnf clean all && dnf makecache -v 2>&1 | tail -20 && \
 RUN dnf install -y --refresh veeam-powershell 2>&1 | tail -40 ; \
     rpm -q veeam-powershell && dnf clean all
 
+# Toolkit pinned to the last upstream commit (2026-01-13) that still has the Get-A9Vv/Get-A9Disk/... cmdlets the report script uses
+# (upstream renamed/removed them in Feb-Mar 2026). Bump deliberately together with HPE-Storage-Report.ps1.
 # HPE Storage Report dependencies: HPEStoragePowerShellToolkit + Posh-SSH; ImportExcel for Rightsizing Excel export
 # The toolkit is Windows-oriented; patch-hpe-toolkit.sh fixes its upstream path/typo bugs so it works on Linux.
 COPY reports/patch-hpe-toolkit.sh /tmp/patch-hpe-toolkit.sh
 RUN dnf install -y -q git && dnf clean all && \
-    git clone --depth 1 https://github.com/HewlettPackard/HPEStoragePowerShellToolkit /opt/HPEStoragePowerShellToolkit && \
+    git clone https://github.com/HewlettPackard/HPEStoragePowerShellToolkit /opt/HPEStoragePowerShellToolkit && \
+    git -C /opt/HPEStoragePowerShellToolkit checkout 9811d9b71efcb5acbd58c7ddeb2efe326f82fe09 && \
     rm -rf /opt/HPEStoragePowerShellToolkit/.git && \
     sh /tmp/patch-hpe-toolkit.sh /opt/HPEStoragePowerShellToolkit && rm /tmp/patch-hpe-toolkit.sh && \
     pwsh -NonInteractive -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Posh-SSH,ImportExcel -Scope AllUsers -Force -AcceptLicense"

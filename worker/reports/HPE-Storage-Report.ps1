@@ -159,10 +159,20 @@ function gv ($obj, [string]$prop) {
 }
 
 # Run a collection scriptblock; warn and return $null on failure
+$script:_collectTotal = 0
+$script:_collectOk    = 0
 function Collect ([scriptblock]$sb, [string]$label) {
+    $script:_collectTotal++
     try {
-        $r = & $sb
-        Write-Host "    [OK] $label" -ForegroundColor Green
+        # Stop on non-terminating errors too, otherwise failures are reported as [OK] with no data
+        $r = & { $ErrorActionPreference = 'Stop'; & $sb }
+        $n = @($r | Where-Object { $null -ne $_ }).Count
+        if ($n -eq 0) {
+            Write-Warning "    [--] $label : returned no data"
+            return $null
+        }
+        $script:_collectOk++
+        Write-Host "    [OK] $label ($n)" -ForegroundColor Green
         return $r
     } catch {
         Write-Warning "    [--] $label : $($_.Exception.Message)"
@@ -226,6 +236,24 @@ try {
     exit 1
 }
 
+# Newer toolkit builds reload the module after connect, which can leave the
+# Get-A9* commands outside this script's scope. Re-import globally if needed.
+if (-not (Get-Command Get-A9System -ErrorAction SilentlyContinue)) {
+    Write-Host '  [..] Get-A9* commands not visible - re-importing globally' -ForegroundColor Yellow
+    $tkDir = Split-Path -Parent $resolvedModule.Path
+    try { Import-Module $resolvedModule.Path -Force -Global -ErrorAction Stop } catch { Write-Warning "Global re-import failed: $_" }
+    foreach ($sub in (Get-ChildItem -Path $tkDir -Recurse -Filter '*.psd1' -ErrorAction SilentlyContinue |
+                      Where-Object { $_.Name -match 'HPEAlletra9000andPrimeraand3Par_(API|CLI)|HPE3ParFilePersona' })) {
+        try { Import-Module $sub.FullName -Force -Global -ErrorAction Stop } catch { Write-Warning "Could not import $($sub.Name): $_" }
+    }
+}
+if (-not (Get-Command Get-A9System -ErrorAction SilentlyContinue)) {
+    Write-Host '  Available commands in loaded HPE modules:' -ForegroundColor Yellow
+    Get-Command -Module HPE* -ErrorAction SilentlyContinue | Select-Object -First 30 -ExpandProperty Name | ForEach-Object { Write-Host "    $_" }
+    Write-Error 'Get-A9* commands are not available after Connect-HPESAN. Aborting instead of producing an empty report. Run: Get-Command -Module HPEStorage | Select Name'
+    exit 1
+}
+
 #endregion
 
 #region ── Data Collection ───────────────────────────────────────────────────────
@@ -238,9 +266,9 @@ $sysInfo    = Collect { Get-A9System }                                'System in
 $nodeList   = Collect { Get-A9Node }                                  'Nodes (CLI)'
 $cageList   = Collect { Get-A9Cage }                                  'Cages (CLI)'
 $portList   = Collect { Get-A9Port }                                  'Ports (API)'
-$fcPorts    = Collect { Get-A9FcPorts }                               'FC Ports detail (CLI)'
+$fcPorts    = Collect { Get-A9HostPorts_CLI | Where-Object { $_.Type -eq 'host' -and $_.Protocol -eq 'FC' } }                               'FC Ports detail (CLI)'
 $diskList   = Collect { Get-A9PDCapacityReports }                     'Physical disks (API)'
-$healthInfo = Collect { Get-A9Health }                                'Health (CLI)'
+$healthInfo = Collect { try { Get-A9Health -Lite } catch { Get-A9Health } }                                'Health (CLI)'
 $alertList  = Collect { Get-A9Alert }                                 'Alerts (CLI)'
 $inventory  = Collect { Get-A9Inventory }                             'Inventory (CLI)'
 
@@ -256,7 +284,7 @@ Write-Host '  [Volumes]'
 $vvList     = Collect { Get-A9Vv }                                    'Volumes (API)'
 $vvSetList  = Collect { Get-A9VvSet }                                 'VV Sets (API)'
 $vvSpaceRpt = Collect { Get-A9VvSpaceReports }                        'VV space reports (API)'
-$vvSrSpace  = Collect { Get-A9VvList }                                 'VV list (CLI)'
+$vvSrSpace  = Collect { if (Get-Command Get-A9VvList -ErrorAction SilentlyContinue) { Get-A9VvList } else { Get-A9VvList_CLI } }                                 'VV list (CLI)'
 
 #── 4. Hosts  (API) ──────────────────────────────────────────────────────────
 Write-Host '  [Hosts]'
@@ -351,6 +379,12 @@ $srLink = Collect {
 $diskInfo = Collect { Get-A9Disk -State } 'Disk state              (API)'
 
 $cpgStatApi  = Collect { Get-A9CPGStatisticalDataReports } 'CPG stats              (API)'
+
+if (-not $script:_collectOk) {
+    Write-Error "No data could be collected from $StorageIP ($($script:_collectTotal) queries all failed or were empty). Report not generated - see [--] lines above."
+    exit 2
+}
+Write-Host "  Collected $($script:_collectOk)/$($script:_collectTotal) datasets" -ForegroundColor Cyan
 
 #endregion
 

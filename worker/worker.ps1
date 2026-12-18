@@ -147,17 +147,13 @@ $Handler = {
                                 $Have = @('/opt/HPEStoragePowerShellToolkit',$Dir) | Where-Object { Test-Path (Join-Path $_ 'HPEStorage.psd1') } | Select-Object -First 1
                                 if (-not $Have) {
                                     $Writer.WriteLine("Downloading HPEStoragePowerShellToolkit...")
-                                    if (Get-Command git -ErrorAction SilentlyContinue) {
-                                        & git clone --depth 1 https://github.com/HewlettPackard/HPEStoragePowerShellToolkit $Dir 2>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
-                                    } else {
-                                        $Zip = '/tmp/hpe-toolkit.zip'; $Ok = $false
-                                        foreach ($b in 'main','master') {
-                                            try { Invoke-WebRequest "https://github.com/HewlettPackard/HPEStoragePowerShellToolkit/archive/refs/heads/$b.zip" -OutFile $Zip -ErrorAction Stop; $Ok = $true; break } catch {}
-                                        }
-                                        if (-not $Ok) { throw "Could not download the toolkit from GitHub." }
-                                        Expand-Archive $Zip -DestinationPath /tmp/hpe-toolkit -Force
-                                        Move-Item (Get-ChildItem /tmp/hpe-toolkit -Directory | Select-Object -First 1).FullName $Dir -Force
-                                    }
+                                    # Pinned: last upstream commit that still has the cmdlets the report script uses
+                                    $TkSha = '9811d9b71efcb5acbd58c7ddeb2efe326f82fe09'
+                                    $Zip = '/tmp/hpe-toolkit.zip'
+                                    Invoke-WebRequest "https://github.com/HewlettPackard/HPEStoragePowerShellToolkit/archive/$TkSha.zip" -OutFile $Zip -ErrorAction Stop
+                                    Remove-Item /tmp/hpe-toolkit -Recurse -Force -ErrorAction SilentlyContinue
+                                    Expand-Archive $Zip -DestinationPath /tmp/hpe-toolkit -Force
+                                    Move-Item (Get-ChildItem /tmp/hpe-toolkit -Directory | Select-Object -First 1).FullName $Dir -Force
                                     if (-not (Test-Path (Join-Path $Dir 'HPEStorage.psd1'))) { throw "HPEStorage.psd1 not found after download." }
                                     # Upstream toolkit bugs (typo, trailing comma, Windows path separators) - patch for Linux
                                     & sh /app/reports/patch-hpe-toolkit.sh $Dir 2>&1 | ForEach-Object { $Writer.WriteLine($_.ToString()) }
